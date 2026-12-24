@@ -283,7 +283,7 @@ public sealed class ModelHistoryTests
         Press("three");
         Press("four");
 
-        Assert.Equal(["Move", "Add", "Move"], service.UndoCommands.Select(x => x.Description));
+        Assert.Equal(["Move", "Add", "Move"], service.UndoCommands.Select(x => x.Description), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -318,7 +318,7 @@ public sealed class ModelHistoryTests
         Press("two");
         Press("three");
 
-        Assert.Equal(["Move", "Another editor's change", "Move"], service.UndoCommands.Select(x => x.Description));
+        Assert.Equal(["Move", "Another editor's change", "Move"], service.UndoCommands.Select(x => x.Description), StringComparer.Ordinal);
     }
 
     [Fact]
