@@ -155,6 +155,8 @@ public sealed class SliderChangeCommand : IMergeableUndoCommand
 }
 ```
 
+A command never merges into the step that marks the save point (`MarkSaved`) or a snapshot, so `HasUnsavedChanges` and `RestoreSnapshot` stay right.
+
 ### Named snapshots
 
 ```csharp
