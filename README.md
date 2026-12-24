@@ -309,6 +309,8 @@ The demo pages cover:
 - `CommandGrouping` — multi-command atomic transactions.
 - `MergeableCommands` — coalescing rapid changes into one undo step.
 - `PropertyTracking` — property-level change recording.
+- `MultipleObjects` — one property of several selected objects changed as one step, with `MergeablePropertyChangeCommand<TOwner, TValue>`.
+- `ImmutableModel` — a small drawing canvas on `ModelHistory<T>`: dragging, merged arrow-key moves, and a save point.
 - `HistoryViewer` — inspecting the undo and redo stacks live.
 
 ## ✅ Testing
