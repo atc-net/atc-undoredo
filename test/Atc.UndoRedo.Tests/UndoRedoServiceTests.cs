@@ -517,6 +517,7 @@ public sealed class UndoRedoServiceTests
     public void Undo_ByLevels_UndoesCorrectNumber()
     {
         var value = 0;
+
         for (var i = 0; i < 5; i++)
         {
             sut.Execute(new UndoCommand($"cmd{i}", () => value++, () => value--));
@@ -570,6 +571,7 @@ public sealed class UndoRedoServiceTests
     public void Redo_ByLevels_RedoesCorrectNumber()
     {
         var value = 0;
+
         for (var i = 0; i < 5; i++)
         {
             sut.Execute(new UndoCommand($"cmd{i}", () => value++, () => value--));
@@ -1054,7 +1056,7 @@ public sealed class UndoRedoServiceTests
     public void UndoRedo_UserAction_FullRoundTrip()
     {
         // Reproduce the user's exact scenario:
-        // 1(u), 2(u), 3(u), autoA(i), autoB(i), 4(u), 5(u)
+        // three user steps, two internal steps (autoA and autoB), then two more user steps.
         var steps = new List<string>();
         void Set(string v) => steps.Add(v);
 
@@ -1875,6 +1877,7 @@ public sealed class UndoRedoServiceTests
     public void SuspendRecording_ExecuteStillRunsCommand()
     {
         var value = 0;
+
         using (sut.SuspendRecording())
         {
             sut.Execute(new UndoCommand("inc", () => value++, () => value--));

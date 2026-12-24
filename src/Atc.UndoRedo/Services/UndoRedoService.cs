@@ -41,6 +41,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterWriteLock();
+
             try
             {
                 return cachedUndoCommands ??= undoStack.ToArray();
@@ -57,6 +58,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterWriteLock();
+
             try
             {
                 return cachedRedoCommands ??= redoStack.ToArray();
@@ -73,6 +75,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterReadLock();
+
             try
             {
                 return undoStack.Count > 0;
@@ -89,6 +92,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterReadLock();
+
             try
             {
                 return redoStack.Count > 0;
@@ -105,6 +109,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterReadLock();
+
             try
             {
                 return executingAction != UndoRedoActionType.None;
@@ -123,6 +128,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterReadLock();
+
             try
             {
                 return executingAction;
@@ -139,6 +145,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterReadLock();
+
             try
             {
                 return executingCommand;
@@ -159,6 +166,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterReadLock();
+
             try
             {
                 return allowNonLinearHistory;
@@ -172,6 +180,7 @@ public sealed class UndoRedoService : IUndoRedoService
         set
         {
             rwLock.EnterWriteLock();
+
             try
             {
                 allowNonLinearHistory = value;
@@ -188,6 +197,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterWriteLock();
+
             try
             {
                 return cachedRedoBranches ??= redoBranches
@@ -204,6 +214,7 @@ public sealed class UndoRedoService : IUndoRedoService
     public void SwitchRedoBranch(int branchIndex)
     {
         rwLock.EnterWriteLock();
+
         try
         {
             if (!allowNonLinearHistory)
@@ -225,6 +236,7 @@ public sealed class UndoRedoService : IUndoRedoService
             }
 
             redoStack.Clear();
+
             foreach (var command in selectedBranch)
             {
                 redoStack.AddLast(command);
@@ -252,6 +264,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterReadLock();
+
             try
             {
                 return currentHistoryMemory;
@@ -268,6 +281,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterReadLock();
+
             try
             {
                 if (savedCommandTrimmed)
@@ -297,6 +311,7 @@ public sealed class UndoRedoService : IUndoRedoService
         bool useScope;
         bool suspended;
         rwLock.EnterWriteLock();
+
         try
         {
             if (executingAction != UndoRedoActionType.None)
@@ -334,6 +349,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentNullException.ThrowIfNull(command);
 
         rwLock.EnterWriteLock();
+
         try
         {
             if (executingAction != UndoRedoActionType.None)
@@ -381,6 +397,7 @@ public sealed class UndoRedoService : IUndoRedoService
         IUndoCommand command;
 
         rwLock.EnterWriteLock();
+
         try
         {
             if (undoStack.Count == 0 || executingAction != UndoRedoActionType.None)
@@ -413,6 +430,7 @@ public sealed class UndoRedoService : IUndoRedoService
         finally
         {
             rwLock.EnterWriteLock();
+
             try
             {
                 executingAction = UndoRedoActionType.None;
@@ -437,6 +455,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(levels);
 
         var any = false;
+
         for (var i = 0; i < levels; i++)
         {
             if (!Undo())
@@ -456,6 +475,7 @@ public sealed class UndoRedoService : IUndoRedoService
 
         IUndoCommand? target;
         rwLock.EnterReadLock();
+
         try
         {
             target = FindFirstMatchingContext(undoStack, context);
@@ -479,6 +499,7 @@ public sealed class UndoRedoService : IUndoRedoService
         IUndoCommand command;
 
         rwLock.EnterWriteLock();
+
         try
         {
             if (redoStack.Count == 0 || executingAction != UndoRedoActionType.None)
@@ -510,6 +531,7 @@ public sealed class UndoRedoService : IUndoRedoService
         finally
         {
             rwLock.EnterWriteLock();
+
             try
             {
                 executingAction = UndoRedoActionType.None;
@@ -533,6 +555,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(levels);
 
         var any = false;
+
         for (var i = 0; i < levels; i++)
         {
             if (!Redo())
@@ -552,6 +575,7 @@ public sealed class UndoRedoService : IUndoRedoService
 
         IUndoCommand? target;
         rwLock.EnterReadLock();
+
         try
         {
             target = FindFirstMatchingContext(redoStack, context);
@@ -575,6 +599,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentNullException.ThrowIfNull(context);
 
         rwLock.EnterReadLock();
+
         try
         {
             return FilterByContext(undoStack, context);
@@ -590,6 +615,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentNullException.ThrowIfNull(context);
 
         rwLock.EnterReadLock();
+
         try
         {
             return FilterByContext(redoStack, context);
@@ -668,6 +694,7 @@ public sealed class UndoRedoService : IUndoRedoService
         {
             IUndoCommand current;
             rwLock.EnterReadLock();
+
             try
             {
                 if (undoStack.Count == 0)
@@ -699,6 +726,7 @@ public sealed class UndoRedoService : IUndoRedoService
         {
             IUndoCommand current;
             rwLock.EnterReadLock();
+
             try
             {
                 if (redoStack.Count == 0)
@@ -727,6 +755,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentNullException.ThrowIfNull(description);
 
         rwLock.EnterWriteLock();
+
         try
         {
             if (activeScope is not null)
@@ -741,6 +770,7 @@ public sealed class UndoRedoService : IUndoRedoService
                 () =>
                 {
                     rwLock.EnterWriteLock();
+
                     try
                     {
                         activeScope = null;
@@ -770,6 +800,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentNullException.ThrowIfNull(approver);
 
         rwLock.EnterWriteLock();
+
         try
         {
             approvers.Add(approver);
@@ -785,6 +816,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentNullException.ThrowIfNull(approver);
 
         rwLock.EnterWriteLock();
+
         try
         {
             approvers.Remove(approver);
@@ -798,6 +830,7 @@ public sealed class UndoRedoService : IUndoRedoService
     public void Clear()
     {
         rwLock.EnterWriteLock();
+
         try
         {
             undoStack.Clear();
@@ -824,6 +857,7 @@ public sealed class UndoRedoService : IUndoRedoService
     public void MarkSaved()
     {
         rwLock.EnterWriteLock();
+
         try
         {
             savedCommandTrimmed = false;
@@ -852,6 +886,7 @@ public sealed class UndoRedoService : IUndoRedoService
         get
         {
             rwLock.EnterReadLock();
+
             try
             {
                 return snapshots.ToArray();
@@ -868,6 +903,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentNullException.ThrowIfNull(name);
 
         rwLock.EnterWriteLock();
+
         try
         {
             var command = undoStack.First?.Value;
@@ -901,6 +937,7 @@ public sealed class UndoRedoService : IUndoRedoService
         bool foundInUndo;
         bool foundInRedo;
         rwLock.EnterReadLock();
+
         try
         {
             foundInUndo = ContainsCommand(undoStack, typed.Command);
@@ -940,6 +977,7 @@ public sealed class UndoRedoService : IUndoRedoService
         }
 
         rwLock.EnterWriteLock();
+
         try
         {
             snapshots.Remove(typed);
@@ -955,6 +993,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentNullException.ThrowIfNull(stream);
 
         rwLock.EnterReadLock();
+
         try
         {
             using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
@@ -982,6 +1021,7 @@ public sealed class UndoRedoService : IUndoRedoService
         ArgumentNullException.ThrowIfNull(deserializer);
 
         rwLock.EnterWriteLock();
+
         try
         {
             // Clear existing state
@@ -1035,6 +1075,7 @@ public sealed class UndoRedoService : IUndoRedoService
     {
         // Count serializable commands
         var count = 0;
+
         for (var node = stack.First; node is not null; node = node.Next)
         {
             if (node.Value is ISerializableUndoCommand)
@@ -1126,6 +1167,7 @@ public sealed class UndoRedoService : IUndoRedoService
         UndoContext context)
     {
         var result = new List<IUndoCommand>();
+
         for (var node = stack.First; node is not null; node = node.Next)
         {
             if (HasContext(node.Value, context))
@@ -1155,6 +1197,7 @@ public sealed class UndoRedoService : IUndoRedoService
     private bool IsTopCommandNonUserAction()
     {
         rwLock.EnterReadLock();
+
         try
         {
             return undoStack.Count > 0 && !IsUserAction(undoStack.First!.Value);
@@ -1168,6 +1211,7 @@ public sealed class UndoRedoService : IUndoRedoService
     private bool UndoWhileNonUserAction()
     {
         var any = false;
+
         while (CanUndo && IsTopCommandNonUserAction())
         {
             if (!Undo())
@@ -1184,6 +1228,7 @@ public sealed class UndoRedoService : IUndoRedoService
     private bool IsTopRedoCommandNonUserAction()
     {
         rwLock.EnterReadLock();
+
         try
         {
             return redoStack.Count > 0 && !IsUserAction(redoStack.First!.Value);
@@ -1197,6 +1242,7 @@ public sealed class UndoRedoService : IUndoRedoService
     private bool RedoWhileNonUserAction()
     {
         var any = false;
+
         while (CanRedo && IsTopRedoCommandNonUserAction())
         {
             if (!Redo())
@@ -1256,6 +1302,7 @@ public sealed class UndoRedoService : IUndoRedoService
         finally
         {
             rwLock.EnterWriteLock();
+
             try
             {
                 executingAction = UndoRedoActionType.None;
@@ -1282,6 +1329,7 @@ public sealed class UndoRedoService : IUndoRedoService
         finally
         {
             rwLock.EnterWriteLock();
+
             try
             {
                 executingAction = UndoRedoActionType.None;
@@ -1303,6 +1351,7 @@ public sealed class UndoRedoService : IUndoRedoService
         finally
         {
             rwLock.EnterWriteLock();
+
             try
             {
                 executingAction = UndoRedoActionType.None;
@@ -1438,6 +1487,7 @@ public sealed class UndoRedoService : IUndoRedoService
     private void CommitGroup(UndoCommandGroup group)
     {
         rwLock.EnterWriteLock();
+
         try
         {
             PushUndo(group);
