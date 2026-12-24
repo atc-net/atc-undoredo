@@ -1,0 +1,149 @@
+@page "/demos/multiple-objects"
+@implements IDisposable
+
+<PageTitle>Multiple Objects - Atc.UndoRedo</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-2">Multiple Objects</MudText>
+<MudText Typo="Typo.body2" Class="mb-4">
+    Change a property of every selected shape at once via <code>MergeablePropertyChangeCommand&lt;TOwner, TValue&gt;</code>.
+    Typing a text or dragging the slider is one undo step, and undo gives every shape its own old value back.
+</MudText>
+
+<UndoRedoToolbar Service="service" />
+
+<MudGrid Class="mt-4">
+    <MudItem xs="12" md="8">
+        <MudPaper Elevation="1" Class="pa-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Shapes (select the ones to change)</MudText>
+
+            @foreach (var shape in shapes)
+            {
+                <div @key="shape" class="d-flex align-center gap-2 mb-2">
+                    <MudCheckBox @bind-Value="shape.IsSelected" Label="@shape.Name" Color="Color.Primary" />
+                    <div class="d-flex align-center justify-center rounded"
+                         data-testid="@shape.Name"
+                         style="width: @(shape.Width)px; height: 40px; background: @shape.Color; color: white; overflow: hidden; white-space: nowrap;">
+                        @shape.Text
+                    </div>
+                </div>
+            }
+
+            <MudDivider Class="my-3" />
+
+            <MudTextField T="string"
+                          Value="@Common(x => x.Text, string.Empty)"
+                          ValueChanged="@(x => Change("Text", nameof(Shape.Text), s => s.Text, (s, v) => s.Text = v, x))"
+                          Label="Text"
+                          HelperText="@(IsMixed(x => x.Text) ? "The selected shapes have different texts" : null)"
+                          Variant="Variant.Outlined"
+                          Immediate="true"
+                          Disabled="Selected.Count == 0"
+                          Class="mb-3" />
+
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Width</MudText>
+            <MudSlider T="int"
+                       Value="@Common(x => x.Width, MinWidth)"
+                       ValueChanged="@(x => Change("Width", nameof(Shape.Width), s => s.Width, (s, v) => s.Width = v, x))"
+                       Min="MinWidth"
+                       Max="MaxWidth"
+                       Step="10"
+                       Disabled="Selected.Count == 0"
+                       Color="Color.Primary" />
+
+            <div class="d-flex gap-2 mt-3">
+                @foreach (var (name, color) in Colors)
+                {
+                    <MudButton @key="name"
+                               Variant="Variant.Filled"
+                               Style="@($"background: {color}; color: white;")"
+                               Disabled="Selected.Count == 0"
+                               OnClick="@(() => Change("Color", nameof(Shape.Color), s => s.Color, (s, v) => s.Color = v, color))">
+                        @name
+                    </MudButton>
+                }
+            </div>
+
+            <MudAlert Severity="Severity.Info" Class="mt-4">
+                Type a text for two shapes with different texts, then undo: one step puts both texts back.
+                Another property or another selection starts a new step. A value that every selected shape already has is no step.
+            </MudAlert>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="4">
+        <HistoryPanel Service="service" />
+    </MudItem>
+</MudGrid>
+
+@code {
+    private const int MinWidth = 80;
+    private const int MaxWidth = 300;
+
+    private static readonly (string Name, string Color)[] Colors =
+    [
+        ("Blue", "#1976d2"),
+        ("Green", "#388e3c"),
+        ("Orange", "#d84315"),
+    ];
+
+    private readonly UndoRedoService service = new();
+    private readonly List<Shape> shapes =
+    [
+        new() { Name = "Shape 1", Text = "Kitchen", Width = 120, Color = "#1976d2", IsSelected = true },
+        new() { Name = "Shape 2", Text = "Hall", Width = 180, Color = "#388e3c", IsSelected = true },
+        new() { Name = "Shape 3", Text = "Garage", Width = 240, Color = "#d84315" },
+    ];
+
+    private List<Shape> Selected
+        => shapes.FindAll(x => x.IsSelected);
+
+    protected override void OnInitialized()
+    {
+        service.StateChanged += OnStateChanged;
+    }
+
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        service.StateChanged -= OnStateChanged;
+    }
+
+    private void Change<TValue>(
+        string label,
+        string propertyName,
+        Func<Shape, TValue> getter,
+        Action<Shape, TValue> setter,
+        TValue value)
+        => service.Execute(new MergeablePropertyChangeCommand<Shape, TValue>(
+            $"{label} of {string.Join(", ", Selected.Select(x => x.Name))}",
+            propertyName,
+            Selected,
+            getter,
+            setter,
+            value));
+
+    private bool IsMixed<TValue>(Func<Shape, TValue> getter)
+        => Selected.Select(getter).Distinct().Skip(1).Any();
+
+    private TValue Common<TValue>(Func<Shape, TValue> getter, TValue otherwise)
+        => Selected.Count == 0 || IsMixed(getter)
+            ? otherwise
+            : getter(Selected[0]);
+
+    private sealed class Shape
+    {
+        public required string Name { get; init; }
+
+        public required string Text { get; set; }
+
+        public required int Width { get; set; }
+
+        public required string Color { get; set; }
+
+        public bool IsSelected { get; set; }
+    }
+}
