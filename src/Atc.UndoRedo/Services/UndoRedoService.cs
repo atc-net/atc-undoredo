@@ -490,8 +490,7 @@ public sealed class UndoRedoService : IUndoRedoService
             return false;
         }
 
-        UndoTo(target);
-        return true;
+        return UndoThrough(target).Any;
     }
 
     public bool Redo()
@@ -590,8 +589,7 @@ public sealed class UndoRedoService : IUndoRedoService
             return false;
         }
 
-        RedoTo(target);
-        return true;
+        return RedoThrough(target);
     }
 
     public IReadOnlyList<IUndoCommand> FindUndoCommands(UndoContext context)
@@ -690,64 +688,14 @@ public sealed class UndoRedoService : IUndoRedoService
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        while (CanUndo)
-        {
-            IUndoCommand current;
-            rwLock.EnterReadLock();
-
-            try
-            {
-                if (undoStack.Count == 0)
-                {
-                    return;
-                }
-
-                current = undoStack.First!.Value;
-            }
-            finally
-            {
-                rwLock.ExitReadLock();
-            }
-
-            Undo();
-
-            if (ReferenceEquals(current, command))
-            {
-                return;
-            }
-        }
+        UndoThrough(command);
     }
 
     public void RedoTo(IUndoCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        while (CanRedo)
-        {
-            IUndoCommand current;
-            rwLock.EnterReadLock();
-
-            try
-            {
-                if (redoStack.Count == 0)
-                {
-                    return;
-                }
-
-                current = redoStack.First!.Value;
-            }
-            finally
-            {
-                rwLock.ExitReadLock();
-            }
-
-            Redo();
-
-            if (ReferenceEquals(current, command))
-            {
-                return;
-            }
-        }
+        RedoThrough(command);
     }
 
     public IDisposable BeginGroup(string description)
@@ -952,8 +900,11 @@ public sealed class UndoRedoService : IUndoRedoService
         {
             // The snapshot command is in the undo stack; undo to it, then redo once
             // so we land *after* the command (the position when the snapshot was taken).
-            UndoTo(typed.Command);
-            Redo();
+            if (UndoThrough(typed.Command).IsReached)
+            {
+                Redo();
+            }
+
             return;
         }
 
@@ -1194,6 +1145,92 @@ public sealed class UndoRedoService : IUndoRedoService
         return false;
     }
 
+    /// <summary>
+    /// Undoes commands until the specified one has been undone (inclusive), the stack is empty or an approver vetoes.
+    /// Tells whether anything was undone, and whether the specified command was.
+    /// </summary>
+    private (bool Any, bool IsReached) UndoThrough(IUndoCommand command)
+    {
+        var any = false;
+
+        while (CanUndo)
+        {
+            IUndoCommand current;
+            rwLock.EnterReadLock();
+
+            try
+            {
+                if (undoStack.Count == 0)
+                {
+                    return (any, false);
+                }
+
+                current = undoStack.First!.Value;
+            }
+            finally
+            {
+                rwLock.ExitReadLock();
+            }
+
+            if (!Undo())
+            {
+                return (any, false);
+            }
+
+            any = true;
+
+            if (ReferenceEquals(current, command))
+            {
+                return (true, true);
+            }
+        }
+
+        return (any, false);
+    }
+
+    /// <summary>
+    /// Redoes commands until the specified one has been redone (inclusive), the stack is empty or an approver vetoes.
+    /// Returns <see langword="true"/> if anything was redone.
+    /// </summary>
+    private bool RedoThrough(IUndoCommand command)
+    {
+        var any = false;
+
+        while (CanRedo)
+        {
+            IUndoCommand current;
+            rwLock.EnterReadLock();
+
+            try
+            {
+                if (redoStack.Count == 0)
+                {
+                    return any;
+                }
+
+                current = redoStack.First!.Value;
+            }
+            finally
+            {
+                rwLock.ExitReadLock();
+            }
+
+            if (!Redo())
+            {
+                return any;
+            }
+
+            any = true;
+
+            if (ReferenceEquals(current, command))
+            {
+                return true;
+            }
+        }
+
+        return any;
+    }
+
     private bool IsTopCommandNonUserAction()
     {
         rwLock.EnterReadLock();
@@ -1403,14 +1440,16 @@ public sealed class UndoRedoService : IUndoRedoService
     /// <summary>
     /// Attempts to merge the incoming command into the top of the undo stack.
     /// Both the incoming and the top command must implement <see cref="IMergeableUndoCommand"/>
-    /// with the same <see cref="IMergeableUndoCommand.MergeId"/>.
+    /// with the same <see cref="IMergeableUndoCommand.MergeId"/>. The top command is left alone when it
+    /// marks a position that can be returned to (the save point or a snapshot): merging would move that position.
     /// Caller must hold <see cref="rwLock"/>.
     /// </summary>
     private bool TryMergeIntoTop(IUndoCommand command)
     {
         if (command is not IMergeableUndoCommand incoming ||
             undoStack.First?.Value is not IMergeableUndoCommand existing ||
-            existing.MergeId != incoming.MergeId)
+            existing.MergeId != incoming.MergeId ||
+            IsMarkedPosition(existing))
         {
             return false;
         }
@@ -1425,6 +1464,14 @@ public sealed class UndoRedoService : IUndoRedoService
         cachedUndoCommands = null;
         return true;
     }
+
+    /// <summary>
+    /// Returns <see langword="true"/> if the command is the save point or the position of a snapshot.
+    /// Caller must hold <see cref="rwLock"/>.
+    /// </summary>
+    private bool IsMarkedPosition(IUndoCommand command)
+        => ReferenceEquals(command, savedCommand) ||
+           snapshots.Exists(x => ReferenceEquals(x.Command, command));
 
     private void PushUndo(IUndoCommand command)
     {

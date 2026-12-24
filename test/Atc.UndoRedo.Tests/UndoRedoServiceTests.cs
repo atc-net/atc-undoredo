@@ -1226,6 +1226,123 @@ public sealed class UndoRedoServiceTests
     }
 
     [Fact]
+    public void Execute_MergeableAfterMarkSaved_IsAStepOfItsOwnAndUnsaved()
+    {
+        sut.Execute(new MergeableTestCommand(mergeId: 1, value: 10));
+        sut.MarkSaved();
+
+        sut.Execute(new MergeableTestCommand(mergeId: 1, value: 20));
+
+        Assert.Equal(2, sut.UndoCommands.Count);
+        Assert.True(sut.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void Add_MergeableAfterMarkSaved_CanBeUndoneBackToTheSavePoint()
+    {
+        sut.Add(new MergeableTestCommand(mergeId: 1, value: 10));
+        sut.MarkSaved();
+        sut.Add(new MergeableTestCommand(mergeId: 1, value: 20));
+        sut.Add(new MergeableTestCommand(mergeId: 1, value: 30));
+
+        sut.Undo();
+
+        Assert.False(sut.HasUnsavedChanges);
+        var top = Assert.IsType<MergeableTestCommand>(Assert.Single(sut.UndoCommands));
+        Assert.Equal(10, top.Value);
+    }
+
+    [Fact]
+    public void Execute_MergeableAfterCreateSnapshot_LeavesTheSnapshotsCommandAsItWas()
+    {
+        sut.Execute(new MergeableTestCommand(mergeId: 1, value: 10));
+        var snapshot = sut.CreateSnapshot("before typing on");
+        sut.Execute(new MergeableTestCommand(mergeId: 1, value: 20));
+
+        sut.RestoreSnapshot(snapshot);
+
+        var top = Assert.IsType<MergeableTestCommand>(Assert.Single(sut.UndoCommands));
+        Assert.Equal(10, top.Value);
+    }
+
+    [Fact]
+    public void Execute_MergeableAfterRemoveSnapshot_MergesAgain()
+    {
+        sut.Execute(new MergeableTestCommand(mergeId: 1, value: 10));
+        sut.RemoveSnapshot(sut.CreateSnapshot("gone"));
+
+        sut.Execute(new MergeableTestCommand(mergeId: 1, value: 20));
+
+        Assert.Single(sut.UndoCommands);
+    }
+
+    [Fact]
+    public void UndoTo_ApproverVetoes_StopsAtTheVetoedCommand()
+    {
+        var first = new UndoCommand("first", () => { }, () => { });
+        sut.Execute(first);
+        sut.Execute(new UndoCommand("second", () => { }, () => { }));
+        sut.RegisterApprover(new OnceAskedVetoingApprover());
+
+        sut.UndoTo(first);
+
+        Assert.Equal(2, sut.UndoCommands.Count);
+    }
+
+    [Fact]
+    public void RedoTo_ApproverVetoes_StopsAtTheVetoedCommand()
+    {
+        var second = new UndoCommand("second", () => { }, () => { });
+        sut.Execute(new UndoCommand("first", () => { }, () => { }));
+        sut.Execute(second);
+        sut.UndoAll();
+        sut.RegisterApprover(new OnceAskedVetoingApprover());
+
+        sut.RedoTo(second);
+
+        Assert.Equal(2, sut.RedoCommands.Count);
+    }
+
+    [Fact]
+    public void UndoContext_ApproverVetoes_ReturnsFalse()
+    {
+        var context = new UndoContext("drawing");
+        sut.Execute(new RichUndoCommand("draw", () => { }, () => { }, contexts: [context]));
+        sut.RegisterApprover(new TestApprover(approveUndo: false, approveRedo: true));
+
+        Assert.False(sut.Undo(context));
+        Assert.Single(sut.UndoCommands);
+    }
+
+    [Fact]
+    public void RedoContext_ApproverVetoes_ReturnsFalse()
+    {
+        var context = new UndoContext("drawing");
+        sut.Execute(new RichUndoCommand("draw", () => { }, () => { }, contexts: [context]));
+        sut.Undo();
+        sut.RegisterApprover(new TestApprover(approveUndo: true, approveRedo: false));
+
+        Assert.False(sut.Redo(context));
+        Assert.Single(sut.RedoCommands);
+    }
+
+    [Fact]
+    public void RestoreSnapshot_ApproverVetoesUndo_DoesNotRedo()
+    {
+        sut.Execute(new UndoCommand("first", () => { }, () => { }));
+        var snapshot = sut.CreateSnapshot("after first");
+        sut.Execute(new UndoCommand("second", () => { }, () => { }));
+        sut.Execute(new UndoCommand("third", () => { }, () => { }));
+        sut.Undo();
+        sut.RegisterApprover(new TestApprover(approveUndo: false, approveRedo: true));
+
+        sut.RestoreSnapshot(snapshot);
+
+        Assert.Equal("second", sut.UndoCommands[0].Description);
+        Assert.Single(sut.RedoCommands);
+    }
+
+    [Fact]
     public void Undo_ApproverReturnsTrue_Succeeds()
     {
         var value = 0;
@@ -1325,6 +1442,29 @@ public sealed class UndoRedoServiceTests
         public bool ApproveUndo(IUndoCommand command) => approveUndo;
 
         public bool ApproveRedo(IUndoCommand command) => approveRedo;
+    }
+
+    /// <summary>
+    /// Vetoes everything, and throws when it is asked again, so a caller that keeps trying fails instead of hanging.
+    /// </summary>
+    private sealed class OnceAskedVetoingApprover : IUndoOperationApprover
+    {
+        private bool isAsked;
+
+        public bool ApproveUndo(IUndoCommand command) => Veto();
+
+        public bool ApproveRedo(IUndoCommand command) => Veto();
+
+        private bool Veto()
+        {
+            if (isAsked)
+            {
+                throw new InvalidOperationException("Asked again after a veto.");
+            }
+
+            isAsked = true;
+            return false;
+        }
     }
 
     private sealed class SelectiveApprover(IUndoCommand vetoCommand) : IUndoOperationApprover
