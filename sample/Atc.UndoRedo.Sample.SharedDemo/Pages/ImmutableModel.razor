@@ -1,0 +1,260 @@
+@page "/demos/immutable-model"
+@implements IDisposable
+
+<PageTitle>Immutable Model - Atc.UndoRedo</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-2">Immutable Model</MudText>
+<MudText Typo="Typo.body2" Class="mb-4">
+    The drawing is an immutable record. <code>ModelHistory&lt;T&gt;</code> keeps the drawing before and after every change,
+    so adding, moving and deleting need no undo code of their own.
+</MudText>
+
+<UndoRedoToolbar Service="service" />
+
+<MudGrid Class="mt-4">
+    <MudItem xs="12" md="8">
+        <MudPaper Elevation="1" Class="pa-4">
+            <div class="d-flex flex-wrap align-center gap-2 mb-3">
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="AddShape">Add</MudButton>
+                <MudButton Variant="Variant.Outlined" Disabled="Selected is null" OnClick="DeleteSelected">Delete</MudButton>
+                <MudButton Variant="Variant.Outlined" Disabled="!service.HasUnsavedChanges" OnClick="service.MarkSaved">Save</MudButton>
+                <MudSpacer />
+                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowLeft" aria-label="Nudge left" Disabled="Selected is null" OnClick="() => Nudge(-NudgeStep, 0)" />
+                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" aria-label="Nudge up" Disabled="Selected is null" OnClick="() => Nudge(0, -NudgeStep)" />
+                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" aria-label="Nudge down" Disabled="Selected is null" OnClick="() => Nudge(0, NudgeStep)" />
+                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowRight" aria-label="Nudge right" Disabled="Selected is null" OnClick="() => Nudge(NudgeStep, 0)" />
+            </div>
+
+            <div style="overflow-x: auto;">
+                <svg width="@CanvasWidth"
+                     height="@CanvasHeight"
+                     tabindex="0"
+                     role="application"
+                     aria-label="Drawing"
+                     style="display: block; background: var(--mud-palette-background-gray); touch-action: none; user-select: none;"
+                     @onpointermove="ContinueDrag"
+                     @onpointerup="Drop"
+                     @onpointerleave="CancelDrag"
+                     @onkeydown="OnKeyDown">
+                    @foreach (var shape in shown.Shapes)
+                    {
+                        <g @key="shape.Id"
+                           transform="translate(@shape.X, @shape.Y)"
+                           style="cursor: move;"
+                           @onpointerdown="e => BeginDrag(e, shape)">
+                            <rect width="@ShapeWidth"
+                                  height="@ShapeHeight"
+                                  rx="4"
+                                  fill="@shape.Color"
+                                  stroke="@(shape.Id == selectedId ? "var(--mud-palette-text-primary)" : "none")"
+                                  stroke-width="3" />
+                            <text x="@(ShapeWidth / 2)" y="@(ShapeHeight / 2)" fill="white" text-anchor="middle" dominant-baseline="central">@shape.Name</text>
+                        </g>
+                    }
+                </svg>
+            </div>
+
+            <MudText Typo="Typo.body2" Class="mt-2" role="status">@status</MudText>
+
+            <MudAlert Severity="Severity.Info" Class="mt-4">
+                Drag a shape: the drop is one undo step, and Ctrl+Z does nothing until then. Escape or leaving the canvas cancels the drag.
+                Press an arrow key several times quickly: the presses are one step, until you pause for a second or save.
+            </MudAlert>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="4">
+        <HistoryPanel Service="service" />
+    </MudItem>
+</MudGrid>
+
+@code {
+    private const int CanvasWidth = 560;
+    private const int CanvasHeight = 300;
+    private const int ShapeWidth = 100;
+    private const int ShapeHeight = 60;
+    private const int NudgeStep = 5;
+
+    private static readonly string[] Colors = ["#1976d2", "#388e3c", "#d84315", "#7b1fa2"];
+
+    private readonly UndoRedoService service = new();
+    private ModelHistory<Drawing> history = default!;
+    private Drawing shown = default!;
+    private int? selectedId = 1;
+    private int lastId = 2;
+    private DragState? drag;
+    private string status = "Nothing changed yet.";
+
+    private Shape? Selected
+        => history.Current.Shapes.FirstOrDefault(x => x.Id == selectedId);
+
+    protected override void OnInitialized()
+    {
+        // The record holds a list, so its own equality would only compare the list's reference.
+        history = new ModelHistory<Drawing>(
+            service,
+            new Drawing([CreateShape(1, 60, 60), CreateShape(2, 260, 150)]),
+            EqualityComparer<Drawing>.Create((a, b) => a!.Shapes.SequenceEqual(b!.Shapes)));
+
+        shown = history.Current;
+        history.Changed += OnModelChanged;
+        service.StateChanged += OnStateChanged;
+    }
+
+    private void OnModelChanged(object? sender, ModelChangedEventArgs<Drawing> e)
+    {
+        shown = e.Model;
+        status = e.ActionType switch
+        {
+            UndoRedoActionType.Undo => $"Undone: {e.Change.Description}",
+            UndoRedoActionType.Redo => $"Redone: {e.Change.Description}",
+            _ => $"Done: {e.Change.Description}",
+        };
+    }
+
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        EndDrag();
+        history.Changed -= OnModelChanged;
+        service.StateChanged -= OnStateChanged;
+    }
+
+    private void AddShape()
+    {
+        lastId++;
+        var offset = lastId * 20 % 160;
+        var shape = CreateShape(lastId, offset, offset);
+        selectedId = shape.Id;
+        history.Commit(new Drawing([.. history.Current.Shapes, shape]), $"Add {shape.Name}");
+    }
+
+    private void DeleteSelected()
+    {
+        if (Selected is { } shape)
+        {
+            history.Commit(new Drawing([.. history.Current.Shapes.Where(x => x.Id != shape.Id)]), $"Delete {shape.Name}");
+        }
+    }
+
+    private void Nudge(int dx, int dy)
+    {
+        if (drag is null && Selected is { } shape)
+        {
+            history.Commit(history.Current.Move(shape.Id, dx, dy), $"Nudge {shape.Name}", mergeKey: $"nudge:{shape.Id}");
+        }
+    }
+
+    private void BeginDrag(PointerEventArgs e, Shape shape)
+    {
+        if (drag is not null || e.Button != 0)
+        {
+            return;
+        }
+
+        selectedId = shape.Id;
+        drag = new DragState(shape, e.ClientX, e.ClientY, history.BlockUndoRedo());
+    }
+
+    private void ContinueDrag(PointerEventArgs e)
+    {
+        if (drag is null)
+        {
+            return;
+        }
+
+        // Only a preview: the history still has the drawing from before the drag.
+        shown = history.Current.Move(
+            drag.Shape.Id,
+            (int)Math.Round(e.ClientX - drag.StartX),
+            (int)Math.Round(e.ClientY - drag.StartY));
+    }
+
+    private void Drop()
+    {
+        if (drag is null)
+        {
+            return;
+        }
+
+        if (!history.Commit(shown, $"Move {drag.Shape.Name}"))
+        {
+            // Dropped where it was, which is no step and raises no event.
+            shown = history.Current;
+        }
+
+        EndDrag();
+    }
+
+    private void CancelDrag()
+    {
+        if (drag is null)
+        {
+            return;
+        }
+
+        shown = history.Current;
+        status = $"Cancelled: Move {drag.Shape.Name}";
+        EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        drag?.UndoRedoBlock.Dispose();
+        drag = null;
+    }
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowLeft":
+                Nudge(-NudgeStep, 0);
+                break;
+            case "ArrowRight":
+                Nudge(NudgeStep, 0);
+                break;
+            case "ArrowUp":
+                Nudge(0, -NudgeStep);
+                break;
+            case "ArrowDown":
+                Nudge(0, NudgeStep);
+                break;
+            case "Delete" when drag is null:
+                DeleteSelected();
+                break;
+            case "Escape":
+                CancelDrag();
+                break;
+            case "z" when e.CtrlKey:
+                service.Undo();
+                break;
+            case "y" when e.CtrlKey:
+                service.Redo();
+                break;
+        }
+    }
+
+    private static Shape CreateShape(int id, int x, int y)
+        => new(id, $"Shape {id}", Colors[(id - 1) % Colors.Length], x, y);
+
+    private sealed record Shape(int Id, string Name, string Color, int X, int Y);
+
+    private sealed record Drawing(IReadOnlyList<Shape> Shapes)
+    {
+        public Drawing Move(int id, int dx, int dy)
+            => new([.. Shapes.Select(x => x.Id == id
+                ? x with
+                {
+                    X = Math.Clamp(x.X + dx, 0, CanvasWidth - ShapeWidth),
+                    Y = Math.Clamp(x.Y + dy, 0, CanvasHeight - ShapeHeight),
+                }
+                : x)]);
+    }
+
+    private sealed record DragState(Shape Shape, double StartX, double StartY, IDisposable UndoRedoBlock);
+}

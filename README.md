@@ -35,6 +35,8 @@ Command composition:
 - Command grouping for atomic multi-command transactions
 - Command merging to coalesce rapid changes (slider drags, typing)
 - Property tracking via delegate-based `PropertyChangeCommand<T>`
+- Property changes of several objects at once, merged while typing or dragging, via `MergeablePropertyChangeCommand<TOwner, TValue>`
+- Model history for immutable models via `ModelHistory<T>`: every change is one step, with no undo code of its own
 - Rich commands carrying metadata, timestamps, and contexts
 
 Advanced history control:
@@ -90,6 +92,10 @@ The fundamental command contract (`Description`, `Execute()`, `UnExecute()`). `U
 
 A pre-built command for reverting a single property change from `oldValue` to `newValue`. See `src/Atc.UndoRedo/Commands/PropertyChangeCommand.cs`.
 
+### `MergeablePropertyChangeCommand<TOwner, TValue>`
+
+Gives a property of one or more objects a new value as one undo step, and gives every object its own old value back on undo. A following command for the same property of the same objects joins the step. See `src/Atc.UndoRedo/Commands/MergeablePropertyChangeCommand.cs`.
+
 ### `UndoCommandGroup`
 
 Wraps a list of commands into a single atomic undo unit. Forward order on execute, reverse order on un-execute. See `src/Atc.UndoRedo/Commands/UndoCommandGroup.cs`.
@@ -101,6 +107,10 @@ Extends `IUndoCommand` with a `MergeId` and `TryMergeWith(...)` so consecutive c
 ### `IRichUndoCommand` / `RichUndoCommand`
 
 Commands that carry extra metadata (id, timestamp, parameter, data, image, user-action flag, contexts). See `src/Atc.UndoRedo/Commands/RichUndoCommand.cs`.
+
+### `ModelHistory<T>`
+
+Undo and redo for an immutable model, such as a record. Each `Commit` records the model before and after as one step on an `IUndoRedoService`, and `Changed` tells which model to show. See `src/Atc.UndoRedo/Services/ModelHistory.cs`.
 
 ### `UndoRedoService`
 
@@ -136,6 +146,75 @@ service.Execute(new PropertyChangeCommand<string>(
     newValue: newName));
 ```
 
+### Property changes of several objects
+
+Create the command before the property is changed: it reads the old values itself. Typing "Hello" into a property grid is one undo step, also when several shapes are selected. A value that every object already has is no step.
+
+```csharp
+service.Execute(new MergeablePropertyChangeCommand<Shape, string>(
+    description: "Change text",
+    propertyName: nameof(Shape.Text),
+    owners: selectedShapes,
+    getter: x => x.Text,
+    setter: (x, value) => x.Text = value,
+    newValue: "Hello"));
+```
+
+### Model history
+
+```csharp
+public sealed record Drawing(string Name, int X);
+
+var service = new UndoRedoService();
+var history = new ModelHistory<Drawing>(service, new Drawing("Plan", X: 0));
+
+history.Changed += (_, e) =>
+{
+    Show(e.Model);
+    StatusText = e.ActionType switch
+    {
+        UndoRedoActionType.Undo => $"Undone: {e.Change.Description}",
+        UndoRedoActionType.Redo => $"Redone: {e.Change.Description}",
+        _ => e.Change.Description,
+    };
+};
+
+history.Commit(history.Current with { Name = "Floor plan" }, "Rename");
+service.Undo(); // history.Current is the first drawing again
+```
+
+Commits with the same `mergeKey`, each within `MergeWindow` (one second by default) of the one before, are one step. Use it for arrow-key moves:
+
+```csharp
+history.Commit(history.Current with { X = history.Current.X + 1 }, "Move", mergeKey: "move:shape-1");
+```
+
+Block undo and redo while something is dragged, and commit the drop as one step. Keep the previews in the view: `history.Current` stays the drawing from before the drag until the commit.
+
+```csharp
+var drag = history.BlockUndoRedo(); // on press
+
+Show(preview);                      // on move, without committing it
+
+if (!history.Commit(dropped, "Move")) // on drop
+{
+    Show(history.Current);          // dropped where it was: put the preview away
+}
+
+drag.Dispose();
+```
+
+To cancel the drag, show `history.Current` and dispose the block.
+
+A commit of an equal model is no step. Records that hold lists are only equal when they share the lists, so give the history a comparer for those:
+
+```csharp
+var history = new ModelHistory<Plan>(
+    service,
+    plan,
+    EqualityComparer<Plan>.Create((a, b) => a!.Walls.SequenceEqual(b!.Walls)));
+```
+
 ### Command merging
 
 Implement `IMergeableUndoCommand`; successive commands with the same `MergeId` can fold into one.
@@ -154,6 +233,8 @@ public sealed class SliderChangeCommand : IMergeableUndoCommand
         => other is SliderChangeCommand next && /* update newValue from next */ true;
 }
 ```
+
+A command never merges into the step that marks the save point (`MarkSaved`) or a snapshot, so `HasUnsavedChanges` and `RestoreSnapshot` stay right.
 
 ### Named snapshots
 
@@ -228,6 +309,8 @@ The demo pages cover:
 - `CommandGrouping` — multi-command atomic transactions.
 - `MergeableCommands` — coalescing rapid changes into one undo step.
 - `PropertyTracking` — property-level change recording.
+- `MultipleObjects` — one property of several selected objects changed as one step, with `MergeablePropertyChangeCommand<TOwner, TValue>`.
+- `ImmutableModel` — a small drawing canvas on `ModelHistory<T>`: dragging, merged arrow-key moves, and a save point.
 - `HistoryViewer` — inspecting the undo and redo stacks live.
 
 ## ✅ Testing
