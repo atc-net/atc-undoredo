@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0](https://github.com/atc-net/atc-undoredo/compare/v1.1.5...v1.2.0) (2026-12-27)
+
+
+### New features
+
+* add model history and mergeable property changes of several objects ([8773581](https://github.com/atc-net/atc-undoredo/commit/877358151b071bce67722dc0713580c5f13cba92))
+
+
+### Bug fixes
+
+* keep save points when merging and stop on vetoed undo ([fddcdb1](https://github.com/atc-net/atc-undoredo/commit/fddcdb1c903c23084d0c3391f0438045abe18de5))
+* **samples:** redirect from the start page without an exception ([7391586](https://github.com/atc-net/atc-undoredo/commit/73915862d3096427e12fe16cd0067a1bf87c26a7))
+* **samples:** redo a merged slider change to its newest value ([ba72b1d](https://github.com/atc-net/atc-undoredo/commit/ba72b1d124f75d481b77b9258ee06230e206d76a))
+
 ## [1.1.5](https://github.com/atc-net/atc-undoredo/compare/v1.1.4...v1.1.5) (2026-04-18)
 
 
